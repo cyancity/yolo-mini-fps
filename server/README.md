@@ -106,7 +106,7 @@ node server/smoke.mjs
 
 服务器是 Oracle ARM（arm64），Caddy 已经在跑。
 
-1. 把仓库拉到服务器上（`git clone https://github.com/cyancity/yolo-mini-fps.git`，已有就 `git pull`），进入 `server/` 目录。
+1. 把 `server/` 目录放到服务器上，进入它。两种办法都行：在服务器上 `git clone https://github.com/cyancity/yolo-mini-fps.git`（已有就 `git pull`）；或者只送这一个目录，在本机仓库里跑 `git archive main server | ssh <主机> 'mkdir -p ~/dockzero && tar -x -C ~/dockzero'`（现在线上用的是这种，服务器上不是 git 仓库，更新时再跑一遍）。
 2. 构建并启动：
 
    ```sh
