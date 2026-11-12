@@ -42,6 +42,21 @@
         "--strictPort"
       ],
       "port": 5185
+    },
+    {
+      "name": "export-ue",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--",
+        "--config",
+        "vite.export.config.js",
+        "--port",
+        "5186",
+        "--strictPort"
+      ],
+      "port": 5186
     }
   ]
 }

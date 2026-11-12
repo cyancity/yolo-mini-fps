@@ -74,7 +74,8 @@ function paintGround(ctx, toPx, ppm) {
   text('零号泊位', 0, -12.8, 1.0, white);
 }
 
-export async function buildLevel({ scene, mats, sky, lite = false }) {
+// only：只建列出的分区（导出用，见 dev/export_ue.js），不传就全建
+export async function buildLevel({ scene, mats, sky, lite = false, only = null }) {
   const phys = new PhysicsWorld();
   const batch = new Batch(), decals = new Batch(), atlas = new LabelAtlas(4096, 4096);
   const rand = mulberry32(20261112);
@@ -164,6 +165,7 @@ export async function buildLevel({ scene, mats, sky, lite = false }) {
   // 每个分区的几何体单独合批：整张图合成一个网格的话，视锥剔除就不起作用了
   const zones = [];
   for (const [name, load] of ZONES) {
+    if (only && !only.includes(name)) continue;
     const zb = new Batch(), zd = new Batch();
     try {
       const out = (await load()).build({ ...ctx, batch: zb, decals: zd }) || {};
