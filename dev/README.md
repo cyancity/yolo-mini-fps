@@ -84,7 +84,7 @@ startHarness(async ({ THREE, scene, mats, gear, view }) => {
 - 无人机的受击体是压扁的椭球，比外形大 15%（`drones.js` 的 `HIT_SCALE`）。`DroneManager.warmup()` 和士兵的做法一样：启动时把池底的一架放到地下画几遍，第一波不再现编着色器。
 - 敌人轮廓光：`soldier_mat.js` 导出 `soldierRim`（夜晚 4、下午 0.05、白天 0，由 `TimeOfDay.apply` 按预设的 `rim` 字段写入）。颜色取半球补光的天空色，菲涅尔六次方，用没叠法线贴图的法线。`createSoldierMaterials` 返回 `{ soft, hard, dead: { soft, hard } }`；`attachSoldierMesh` 的返回值有 `setDead(on)`，`SoldierRig.die()` 换尸体材质，`reset()` 换回，两套材质共用着色器程序。
 - `SoldierManager.warmup()`：身体建好后自动调用，把 0 号身体放到地下画几遍预编着色器，第一波刷人不再现编。`soldier_ai.js` 的 `TWIST`（0.9 弧度）：瞄准方向和身体朝向差得比它多时全身跟转，开火判定也用它。`SOLDIER.crouchEye` 是 1.1。
-- 后处理：最后一遍（`post_final.js`）也拿主场景深度 `tDepth`，`onWorld(uv)` 返回 1 是世界、0 是第一人称武器。喷气的模糊、速度线和加强色差只作用在世界像素上。最后一遍共 4 个采样器。
+- 后处理：最后一遍（`post_final.js`）也拿主场景深度 `tDepth`，`onWorld(uv)` 返回 1 是世界、0 是第一人称武器。喷气的模糊、速度线和加强色差只作用在世界像素上。速度线只在带前后分量的喷气里画（按 `abs(uDashDir.y)` 从 0.25 到 0.6 淡入）：纯侧向时光流是平行的，画出来是一排贯穿画面的灰色横线，玩家当成渲染出错，侧向只留模糊。最后一遍共 4 个采样器。
 - 视图模型：喷气的位移、转角和侧移倾斜用 `knife_anim.js` 的 `follow` 做临界阻尼跟随。验收时逐帧看 `__dbg.game.weapons.vm.root.position` 的变化量，喷气第一帧不应明显大于后几帧。
 - 物理：`phys.blocked(a, b)` 和 `phys.rayDist(o, d, max)` 不分配内存，每帧多次调用的视线判定用它们；`phys.raycast` 会新建命中点和法线。
 - 步枪预览页 `dev/rifle.html`：`__ads(fov = 55)` 把相机放到开镜眼位，`__arms(on)` 挂上双手，`__reload(t, empty)` 把手和弹匣摆到换弹第 t 秒。

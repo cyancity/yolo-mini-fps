@@ -163,23 +163,18 @@ void main() {
   col += vec3(0.018, 0.006, -0.014) * smoothstep(0.45, 1.0, l);
   col = mix(col, vec3(luma(col)), uDesat);
 
-  // 喷气的速度线：顺着光流的细亮线，只在外圈闪。往前喷从发散点放射，纯侧向是一排横线
-  if (dash > 0.0) {
-    float coord, along;
-    if (abs(uDashDir.y) > 0.05) {
-      vec2 d = q - vec2(uDashDir.x / uDashDir.y * 0.6, 0.0);
-      coord = atan(d.y, d.x) * 60.0;
-      along = length(d);
-    } else {
-      coord = q.y * 110.0;
-      along = 0.3 + abs(q.x);
-    }
+  // 喷气的速度线：顺着光流的细亮线，只在外圈闪，从发散点放射。只有带前后分量的喷气才画：
+  // 纯侧向时光流是平行的，画出来是一排贯穿画面的灰色横线，看着像渲染出错而不是速度感，侧向只留模糊
+  float lines = dash * smoothstep(0.25, 0.6, abs(uDashDir.y));
+  if (lines > 0.0) {
+    vec2 d = q - vec2(uDashDir.x / uDashDir.y * 0.6, 0.0);
+    float coord = atan(d.y, d.x) * 60.0, along = length(d);
     float id = floor(coord), tick = floor(uTime * 28.0);
     float h = hash(vec2(id, tick)), h2 = hash(vec2(id + 17.0, tick));
     float core = 1.0 - smoothstep(0.1, 0.5, abs(fract(coord) - 0.5));
     float len = smoothstep(0.22 + 0.5 * h2, 0.42 + 0.5 * h2, along);
     float ring = smoothstep(0.2, 0.62, length(q));
-    col += vec3(0.72, 0.86, 1.0) * (step(0.86, h) * core * len * ring * dash * 0.15);
+    col += vec3(0.72, 0.86, 1.0) * (step(0.86, h) * core * len * ring * lines * 0.15);
   }
 
   vec2 vc = cc * vec2(1.0, 1.0 / max(uAspect, 1.0) * 1.35);
