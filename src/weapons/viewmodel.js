@@ -15,8 +15,9 @@ export class ViewModel {
     this.kick = new THREE.Group();
     this.root.add(this.kick);
     camera.add(this.root);
-    // 0/1 视角滞后（偏航、俯仰），2 侧移倾斜，3 竖直速度
-    this.lag = new Spring(4, 110, 15);
+    // 0/1 视角滞后（偏航、俯仰），2 侧移倾斜，3 竖直速度。临界阻尼、回得快：0.15 秒甩 90 度，枪落后 0.4 度，
+    // 停手后 0.15 秒内回到 0.1 度以内。原来那根软的（110, 15）落后 0.9 度、要 0.27 秒，近身腰射和拼刀时像视角慢半拍
+    this.lag = new Spring(4, 300, 35);
     // 0 后退，1 上跳，2 上抬角，3 偏转角，4 滚转（刀、受击、换弹拍匣、放枪机都走这根）
     this.recoil = new Spring(5, 210, 19);
     // 步枪开火单独两根更硬的弹簧：一发在 0.083 秒的射击间隔里基本回得来，连发时一下一下分得清。
@@ -79,14 +80,17 @@ export class ViewModel {
     this.time += dt;
     const t = this.time, calm = 1 - 0.86 * ads, lag = this.lag, rc = this.recoil;
     // 视角滞后：鼠标甩得越快，枪落后得越多
-    lag.v[0] += THREE.MathUtils.clamp(player.look.dx, -120, 120) * 0.0105 * this.swayScale;
-    lag.v[1] += THREE.MathUtils.clamp(player.look.dy, -120, 120) * 0.0105 * this.swayScale;
+    lag.v[0] += THREE.MathUtils.clamp(player.look.dx, -120, 120) * 0.0126 * this.swayScale;
+    lag.v[1] += THREE.MathUtils.clamp(player.look.dy, -120, 120) * 0.0126 * this.swayScale;
     const cy = Math.cos(player.yaw), sy = Math.sin(player.yaw);
     const lateral = player.velocity.x * cy - player.velocity.z * sy;
-    lag.x[2] = follow(this.side, lateral, 18, dt);
-    lag.x[3] = damp(lag.x[3], player.grounded ? 0 : player.velocity.y, 10, dt);
+    // 侧移倾斜和竖直速度自己带平滑，不走弹簧：弹簧更新完再写回去，免得被弹簧往回拉掉一截（拉掉多少还跟帧率有关）
+    const tilt = follow(this.side, lateral, 18, dt);
+    const fall = damp(lag.x[3], player.grounded ? 0 : player.velocity.y, 10, dt);
     lag.v[2] = lag.v[3] = 0;
     lag.update(dt);
+    lag.x[2] = tilt;
+    lag.x[3] = fall;
     rc.update(dt);
     const fm = this.fireMove, ft = this.fireTurn;
     fm.update(dt);
@@ -119,6 +123,18 @@ export class ViewModel {
     );
     this.kick.position.set(0, rc.x[1] + fm.x[1], rc.x[0] + fm.x[0]);
     this.kick.rotation.set(rc.x[2] + ft.x[0], rc.x[3] + ft.x[1], rc.x[4] + ft.x[2], 'YXZ');
+  }
+
+  // 把当前武器相对相机的姿态交给管线，TAA 按它和上一帧的差重投影武器像素（见 post_taa.js）。
+  // holder 以下的小动作（手指、枪机、转刀）不算在内，那部分仍靠邻域裁剪
+  track(holder) {
+    const vp = this.pipeline?.vmPose;
+    if (!vp) return;
+    this.root.updateMatrix();
+    this.kick.updateMatrix();
+    holder.updateMatrix();
+    vp.now.multiplyMatrices(this.root.matrix, this.kick.matrix).multiply(holder.matrix);
+    vp.owner = holder;
   }
 
   // 世界空间里的瞄准线（屏幕正中）

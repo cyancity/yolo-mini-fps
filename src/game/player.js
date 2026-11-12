@@ -32,8 +32,11 @@ export const DASH = { time: DASH_TIME, cooldown: DASH_COOLDOWN };
 // 落地：镜头先往下压再弹回（二阶，最低点在落地后 1/LAND_W 秒，约 67 毫秒）。下沉深度随落地速度涨，
 // 平地起跳落下约 2 厘米，6 米落差封顶 6.5 厘米；落差超过两米左右才带一点低头，最多 LAND_PITCH
 const LAND_W = 15, LAND_DIP_MAX = 0.065, LAND_PITCH = 0.7 * Math.PI / 180;
-// 侧移滚转的二阶跟随速度：起步不跳，走路、冲刺侧移的稳态幅度和原来一样
-const ROLL_W = 10;
+// 侧移滚转：每米每秒的横移歪 ROLL_STRAFE 弧度（走路侧移 0.63 度），二阶跟随，起步不跳。近身左右横移时地平线一直在晃，幅度压小
+const ROLL_W = 10, ROLL_STRAFE = 0.0025;
+// 走路的镜头起伏（米，乘 moveAmount）：走 1 厘米，冲刺 2.6 厘米，横向是它的 BOB_SIDE 倍。幅度按 BOB_W 平滑过渡：
+// 冲刺中开火会当帧退出冲刺，幅度直接切换的话镜头一帧跳两厘米多，贴脸时就是整个画面一抖
+const BOB_WALK = 0.01, BOB_SPRINT = 0.02, BOB_SIDE = 0.4, BOB_W = 9;
 // 喷气侧倾单独用更快的跟随，峰值和喷气结束（0.32 秒）对上，起步那一帧仍然不跳；跟得快了幅度系数从 0.065 降到 0.06，峰值不变大
 const ROLL_DASH_W = 17;
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -59,7 +62,8 @@ export class Player {
     this.sensitivity = 0.0021;
     this.adsScale = 0.55; // 开镜时的灵敏度倍率
     this.baseFov = BASE_FOV;
-    this.motion = 1; // 动态效果：减弱档 0.3，乘在冲刺、滑铲、喷气的视野拉伸和喷气滚转上
+    this.motion = 1; // 动态效果：减弱档 0.3，乘在冲刺、滑铲、喷气的视野拉伸，喷气和侧移的滚转，走路的镜头起伏上
+    this.bob = 0;    // 走路起伏的当前幅度（米）
     this.lastHit = null; // 最后一次挨打：{ kind, dist }，阵亡结算写死因
     this.health = 100;
     this.alive = true;
@@ -139,7 +143,7 @@ export class Player {
     this.crouch = 0;
     this.deathT = 0;
     this.sliding = this.dashing = this.crouchLatch = this.sprintLatch = this.sprintBlock = false;
-    this.slide = this.lean = this.leanX = this.dash = this.dashCool = this.hangT = this.jumpBuf = 0;
+    this.slide = this.lean = this.leanX = this.dash = this.dashCool = this.hangT = this.jumpBuf = this.bob = 0;
     this.land.x = this.land.v = this.landP.x = this.landP.v = 0;
     this.roll = this.rollS.x = this.rollS.v = this.rollD.x = this.rollD.v = 0;
     this.groundT = 1;
@@ -331,7 +335,7 @@ export class Player {
     }
     // 侧移滚转：横移速度按冲刺速度封顶（喷气的横移快得多，那一下的侧倾只由 dashS 那一项给），二阶跟随
     const lateral = Math.max(-SPRINT, Math.min(SPRINT, v.x * cy - v.z * sy));
-    follow(this.rollS, -lateral * 0.0045, ROLL_W, dt);
+    follow(this.rollS, -lateral * ROLL_STRAFE * this.motion, ROLL_W, dt);
     follow(this.rollD, -this.dashS * 0.06 * this.dash * this.motion, ROLL_DASH_W, dt);
     this.roll = this.rollS.x + this.rollD.x;
     this.leanX = this.leanOffset(cy, sy);
@@ -453,9 +457,11 @@ export class Player {
     follow(this.landP, 0, LAND_W, dt);
     this.landImpulse = damp(this.landImpulse, 0, 7, dt);
     const eyeH = EYE + (CROUCH_EYE - EYE) * this.crouch + (SLIDE_EYE - CROUCH_EYE) * this.slide;
-    const amp = (this.sprinting ? 0.034 : 0.014) * Math.min(this.moveAmount, 1.3) * (1 - 0.7 * this.ads) * (1 - this.slide);
-    const bobY = -Math.abs(Math.sin(Math.PI * this.stride)) * amp;
-    const bobX = Math.sin(Math.PI * this.stride) * amp * 0.6;
+    const amp = (this.sprinting ? BOB_SPRINT : BOB_WALK) * Math.min(this.moveAmount, 1.3) * (1 - 0.7 * this.ads) * (1 - this.slide) * this.motion;
+    this.bob = damp(this.bob, amp, BOB_W, dt);
+    // 一步一个起伏，用 sin²：最高点和最低点速度都是零。原来的 |sin| 在最高点折返，每步镜头的速度突变一次
+    const sw = Math.sin(Math.PI * this.stride);
+    const bobY = -sw * sw * this.bob, bobX = sw * this.bob * BOB_SIDE;
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
     const leanK = this.leanX / LEAN_X, lx = bobX + this.leanX;
     let y = this.position.y + eyeH + bobY + this.stepSmooth + this.land.x - LEAN_DROP * Math.abs(leanK) - 0.03 * this.dash;

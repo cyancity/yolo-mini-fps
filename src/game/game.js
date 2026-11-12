@@ -136,7 +136,7 @@ export class Game {
     else if (key === 'name') this.board.setName(value);
     else if (key === 'quality') this.applyQuality(value);
     else if (key === 'motion') {
-      // 减弱：视野拉伸和喷气滚转只留三成，喷气的后处理（模糊、速度线）关掉，低血红晕不脉动
+      // 减弱：视野拉伸、喷气和侧移的滚转、走路的镜头起伏只留三成，喷气的后处理（模糊、速度线）关掉，低血红晕不脉动
       this.reducedMotion = value === 'reduced';
       this.player.motion = this.reducedMotion ? 0.3 : 1;
     } else if (key === 'fov') {

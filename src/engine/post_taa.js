@@ -24,7 +24,8 @@ void main() {
   gl_FragColor = vec4(max(c, 0.0), 1.0);
 }`;
 
-// 时域抗锯齿：深度重投影 + YCoCg 方差裁剪。视图模型像素不做重投影。
+// 时域抗锯齿：深度重投影 + YCoCg 方差裁剪。世界像素按相机的位移重投影；视图模型（第一人称武器）跟着相机走，
+// 按它自己相对相机的位移重投影：当成屏幕上不动的话，转视角时的滞后、走路的晃动、后坐和挥刀都会把它抹糊
 const taaFrag = /* glsl */ `
 #define VM_DEPTH ${VM_DEPTH.toFixed(3)}
 uniform sampler2D tCurrent;
@@ -32,9 +33,12 @@ uniform sampler2D tHistory;
 uniform sampler2D tDepth;
 uniform mat4 uInvViewProj;
 uniform mat4 uPrevViewProj;
+uniform mat4 uVmInvProj;   // 视图模型这一帧的投影（不带抖动）的逆
+uniform mat4 uVmPrevProj;  // 视图模型上一帧的投影 × 它在相机坐标里从这一帧回到上一帧的位移
 uniform vec2 uJitter;
 uniform vec2 uTexel;
 uniform float uBlend;
+uniform float uVmBlend;    // 视图模型像素混入当前帧的下限，转视角时由管线调高
 uniform float uReset;
 varying vec2 vUv;
 
@@ -86,14 +90,16 @@ void main() {
       if (dd < dmin) { dmin = dd; off = o; }
     }
   }
-  vec2 uvPrev = vUv;
+  vec2 ndc = (vUv + off * uTexel) * 2.0 - 1.0 - uJitter;
+  vec4 p;
   if (dmin >= VM_DEPTH) {
-    vec2 ndc = (vUv + off * uTexel) * 2.0 - 1.0 - uJitter;
     vec4 w = uInvViewProj * vec4(ndc, dmin * 2.0 - 1.0, 1.0);
-    w /= w.w;
-    vec4 p = uPrevViewProj * w;
-    uvPrev = vUv + (p.xy / p.w - ndc) * 0.5;
+    p = uPrevViewProj * (w / w.w);
+  } else {
+    vec4 v = uVmInvProj * vec4(ndc, dmin / VM_DEPTH * 2.0 - 1.0, 1.0);
+    p = uVmPrevProj * (v / v.w);
   }
+  vec2 uvPrev = vUv + (p.xy / p.w - ndc) * 0.5;
 
   vec3 cur = toYCoCg(tmIn(curRaw));
   vec3 m1 = cur, m2 = cur * cur;
@@ -120,6 +126,7 @@ void main() {
   if (ma > 1.0) hist = center + dv / ma;
 
   float blend = mix(uBlend, 0.25, clamp(motion / 24.0, 0.0, 1.0));
+  if (dmin < VM_DEPTH) blend = max(blend, uVmBlend);
   if (uvPrev.x < 0.0 || uvPrev.x > 1.0 || uvPrev.y < 0.0 || uvPrev.y > 1.0) blend = 1.0;
   vec3 res = mix(hist, cur, blend);
   gl_FragColor = vec4(tmOut(fromYCoCg(res)), 1.0);
@@ -159,9 +166,12 @@ export function makeTAAMaterial() {
       tDepth: { value: null },
       uInvViewProj: { value: new THREE.Matrix4() },
       uPrevViewProj: { value: new THREE.Matrix4() },
+      uVmInvProj: { value: new THREE.Matrix4() },
+      uVmPrevProj: { value: new THREE.Matrix4() },
       uJitter: { value: new THREE.Vector2() },
       uTexel: { value: new THREE.Vector2() },
       uBlend: { value: 0.1 },
+      uVmBlend: { value: 0.1 },
       uReset: { value: 1 },
     },
   });

@@ -243,6 +243,7 @@ export class Weapons {
     player.kick.yaw = this.viewKick.x[1] + this.shotKick.x[1];
     this.vm.update(dt, player, w.ads);
     w.late?.(dt);
+    this.vm.track(w.holder);
 
     hud.setAmmo(w.mag, w.reserve);
     hud.setCrosshair({ spread: w.spread, visible: w.crosshair });

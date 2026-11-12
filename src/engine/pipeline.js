@@ -11,6 +11,10 @@ const HALTON = [
   [5 / 8, 7 / 9], [3 / 8, 2 / 9], [7 / 8, 5 / 9], [1 / 16, 8 / 9],
 ].map(([x, y]) => [x - 0.5, y - 0.5]);
 const BLOOM_LEVELS = 6;
+// 第一人称武器跟着镜头转，身上的光照每帧都在变，TAA 历史帧里留着的是旧光照，裁剪以后细节就糊了：
+// 转得比 VM_TURN[0]（弧度每秒）快起，武器像素多混当前帧，到 VM_TURN[1] 时混 VM_BLEND；停下后按每秒 VM_BLEND_BACK 收回去。
+// 一直按 0.1 混的话，甩完视角武器要 0.2 到 0.4 秒才重新清楚
+const VM_TURN = [1, 5], VM_BLEND = 0.4, VM_BLEND_BACK = 3;
 
 // 帧流程：阴影 → 水面镜像 → 主场景(HDR+深度) → AO/体积雾(半分辨率) → 合成 → TAA
 //        → 特效层(TAA 之后，保持锐利) → 泛光 → 输出
@@ -38,6 +42,11 @@ export class Pipeline {
     this.fogLights = [];
     this.vmProjection = { value: new THREE.Matrix4() };
     this.vmFov = 55;
+    // 第一人称武器相对相机的姿态，武器系统每帧写 now 和 owner（当前那把武器）。TAA 按它和上一帧的差重投影武器像素；
+    // 这一帧没人写就是没动，换了武器的那一帧不重投影
+    this.vmPose = { now: new THREE.Matrix4(), prev: new THREE.Matrix4(), owner: null, prevOwner: null };
+    this.vmBlend = 0;
+    this.lookDir = new THREE.Vector3(0, 0, 1);
     this.fxUniforms = {
       tDepth: { value: null },
       uResolution: { value: new THREE.Vector2(1, 1) },
@@ -53,6 +62,7 @@ export class Pipeline {
     this.m = {
       proj: new THREE.Matrix4(), invProj: new THREE.Matrix4(), viewProj: new THREE.Matrix4(),
       invViewProj: new THREE.Matrix4(), prevViewProj: new THREE.Matrix4(),
+      vmProj: new THREE.Matrix4(), prevVmProj: new THREE.Matrix4(),
     };
     this.rt = null;
   }
@@ -132,6 +142,7 @@ export class Pipeline {
     const top = camera.near * Math.tan(THREE.MathUtils.degToRad(this.vmFov * 0.5));
     const right = top * camera.aspect;
     vm.makePerspective(-right, right, top, -top, camera.near, camera.far);
+    m.vmProj.copy(vm);
     vm.elements[8] -= this.jitter.x;
     vm.elements[9] -= this.jitter.y;
     camera.projectionMatrix.elements[8] -= this.jitter.x;
@@ -203,6 +214,16 @@ export class Pipeline {
       u.tDepth.value = depth;
       u.uInvViewProj.value.copy(m.invViewProj);
       u.uPrevViewProj.value.copy(m.prevViewProj);
+      u.uVmInvProj.value.copy(m.vmProj).invert();
+      const vp = this.vmPose, back = u.uVmPrevProj.value;
+      if (vp.owner && vp.owner === vp.prevOwner) back.copy(vp.now).invert().premultiply(vp.prev).premultiply(m.prevVmProj);
+      else back.copy(m.vmProj);
+      const e = camera.matrixWorld.elements, look = this.lookDir;
+      const turn = Math.acos(THREE.MathUtils.clamp(look.x * e[8] + look.y * e[9] + look.z * e[10], -1, 1)) / Math.max(dt, 1 / 240);
+      const fast = u.uBlend.value + (VM_BLEND - u.uBlend.value) * THREE.MathUtils.smoothstep(turn, VM_TURN[0], VM_TURN[1]);
+      this.vmBlend = Math.max(fast, this.vmBlend - dt * VM_BLEND_BACK);
+      u.uVmBlend.value = this.vmBlend;
+      look.set(e[8], e[9], e[10]);
       u.uJitter.value.copy(this.jitter);
       u.uTexel.value.set(1 / w, 1 / h);
       u.uReset.value = this.historyValid ? 0 : 1;
@@ -211,6 +232,9 @@ export class Pipeline {
       resolved = cur;
     }
     m.prevViewProj.copy(m.viewProj);
+    m.prevVmProj.copy(m.vmProj);
+    this.vmPose.prev.copy(this.vmPose.now);
+    this.vmPose.prevOwner = this.vmPose.owner;
 
     mat.copy.uniforms.tInput.value = resolved.texture;
     this.pass(mat.copy, rt.post);
