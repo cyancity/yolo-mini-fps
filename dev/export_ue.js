@@ -252,7 +252,12 @@ async function run() {
     spawn: { x: SPAWN.x, y: 0, z: SPAWN.z, yaw: SPAWN.yaw, eye: EYE, note: 'yaw 0 朝北（-z），正值左转' },
     fovY: FOV_Y,
     preset: pre,
-    meshes: pieces.map((p) => ({ name: p.name, material: p.id, tris: p.tris })),
+    // box：包围盒 [minX, minY, minZ, maxX, maxY, maxZ]，UE 那边拿它核对导入时怎么换的轴
+    meshes: pieces.map((p) => {
+      p.geo.computeBoundingBox();
+      const b = p.geo.boundingBox;
+      return { name: p.name, material: p.id, tris: p.tris, box: [...b.min.toArray(), ...b.max.toArray()].map((v) => +v.toFixed(4)) };
+    }),
     skipped,
   };
   await save('scene.json', json(info));
