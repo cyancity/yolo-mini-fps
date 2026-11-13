@@ -8,7 +8,7 @@
 // 坐标一律是 three.js 的：米，y 向上，x 向东，z 向南。换轴在 UE 那边做
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { TexGen } from '../src/gfx/texgen.js';
 import { Materials } from '../src/gfx/materials.js';
@@ -77,11 +77,14 @@ const blit = new FullScreenQuad(new THREE.ShaderMaterial({
   depthTest: false,
   depthWrite: false,
 }));
+// 边长不是 2 的幂的（地面标线 2560）缩到下面一档：UE 不给这种贴图生成 mip，远处会闪
+const pow2 = (n) => 2 ** Math.floor(Math.log2(n));
 function pixelsOf(renderer, tex) {
   let rt = tex.userData.rt, temp = null;
-  if (!rt) {
-    const w = tex.image?.width || tex.userData.size, h = tex.image?.height || tex.userData.size;
-    if (!w || !h) return null;
+  const w0 = rt?.width || tex.image?.width || tex.userData.size, h0 = rt?.height || tex.image?.height || tex.userData.size;
+  if (!w0 || !h0) return null;
+  const w = pow2(w0), h = pow2(h0);
+  if (!rt || rt.width !== w || rt.height !== h) {
     rt = temp = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, colorSpace: tex.colorSpace });
     blit.material.uniforms.t.value = tex;
     renderer.setRenderTarget(rt);
@@ -94,9 +97,11 @@ function pixelsOf(renderer, tex) {
   return { w: rt.width, h: rt.height, rgba: buf };
 }
 
-// 三角形按质心落在哪个格子分组，每组建一个带索引的几何体
+// 三角形按质心落在哪个格子分组，返回不带索引的几何体（同材质同格子的之后再并成一块）
 function splitByCell(geo) {
   const g = geo.index ? geo.toNonIndexed() : geo;
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   const pos = g.attributes.position, buckets = new Map();
   for (let t = 0; t < pos.count / 3; t++) {
     const i = t * 3;
@@ -116,7 +121,7 @@ function splitByCell(geo) {
       tris.forEach((t, k) => arr.set(a.array.subarray(t * 3 * n, (t + 1) * 3 * n), k * 3 * n));
       part.setAttribute(name, new THREE.BufferAttribute(arr, n));
     }
-    out.push({ cell, geo: mergeVertices(part, 1e-4), tris: tris.length });
+    out.push({ cell, geo: part, tris: tris.length });
   }
   return out;
 }
@@ -203,7 +208,8 @@ async function run() {
   };
 
   // 收网格：只要标准材质的普通网格；天空、海面这类自写着色器的跳过并记下来
-  const materials = new Map(), pieces = [], skipped = [];
+  // 同一个材质会出现在几个合批网格里（堆场一份、每个分区一份），落在同一格的并成一块，名字才不重
+  const materials = new Map(), groups = new Map(), skipped = [];
   scene.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.material, tris = (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
@@ -215,7 +221,18 @@ async function run() {
     const d = materials.get(m);
     const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
     const parts = d.kind === 'ground' ? [{ cell: 'all', geo, tris }] : splitByCell(geo);
-    for (const p of parts) pieces.push({ id: d.id, name: `${d.id}_${d.kind}_${p.cell}`, geo: p.geo, tris: p.tris });
+    for (const p of parts) {
+      const name = `${d.id}_${d.kind}_${p.cell}`;
+      if (!groups.has(name)) groups.set(name, { id: d.id, name, geos: [], tris: 0 });
+      const g = groups.get(name);
+      g.geos.push(p.geo);
+      g.tris += p.tris;
+    }
+  });
+  const pieces = [...groups.values()].map((g) => {
+    const merged = g.geos.length === 1 ? g.geos[0] : mergeGeometries(g.geos.map((x) => (x.index ? x.toNonIndexed() : x)), false);
+    if (!merged) throw new Error(`合并失败：${g.name}`);
+    return { id: g.id, name: g.name, tris: g.tris, geo: merged.index ? merged : mergeVertices(merged, 1e-4) };
   });
   log(`材质 ${materials.size} 个，网格切成 ${pieces.length} 块，跳过 ${skipped.length} 个`);
 
