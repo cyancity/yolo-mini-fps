@@ -229,6 +229,8 @@ async function run() {
       g.tris += p.tris;
     }
   });
+  // 自发光贴图（远景楼的亮窗、街边招牌）放到最后编号：没名字的贴图按出现顺序叫 texN，插在前面会让已有的文件改名
+  for (const [m, d] of materials) d.tex.emissive = texRef(m.emissiveMap);
   const pieces = [...groups.values()].map((g) => {
     const merged = g.geos.length === 1 ? g.geos[0] : mergeGeometries(g.geos.map((x) => (x.index ? x.toNonIndexed() : x)), false);
     if (!merged) throw new Error(`合并失败：${g.name}`);
