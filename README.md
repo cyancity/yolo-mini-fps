@@ -161,3 +161,5 @@ flowchart LR
 几段着色器函数的写法来自公开的第三方实现，作者和许可列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 设定是原创的，不复刻任何现成游戏的名字、地图、角色和美术。非商业的学习项目。
+
+<!-- ci auto-merge smoke test -->
